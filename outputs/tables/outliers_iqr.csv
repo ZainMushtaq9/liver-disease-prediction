@@ -1,0 +1,10 @@
+,q1,q3,iqr,outlier_count
+Age,33.0,58.0,25.0,0
+Total_Bilirubin,0.8,2.6,1.8,84
+Direct_Bilirubin,0.2,1.3,1.1,81
+Alkaline_Phosphotase,175.5,298.0,122.5,69
+Alamine_Aminotransferase,23.0,60.5,37.5,73
+Aspartate_Aminotransferase,25.0,87.0,62.0,66
+Total_Protiens,5.8,7.2,1.4000000000000004,8
+Albumin,2.6,3.8,1.1999999999999997,0
+Albumin_and_Globulin_Ratio,0.7,1.1,0.40000000000000013,10

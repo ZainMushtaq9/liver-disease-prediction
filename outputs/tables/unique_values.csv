@@ -1,0 +1,12 @@
+,unique_values,min,max
+Age,72,4.0,90.0
+Alamine_Aminotransferase,152,10.0,2000.0
+Albumin,40,0.9,5.5
+Albumin_and_Globulin_Ratio,69,0.3,2.8
+Alkaline_Phosphotase,263,63.0,2110.0
+Aspartate_Aminotransferase,177,10.0,4929.0
+Dataset,2,1.0,2.0
+Direct_Bilirubin,80,0.1,19.7
+Gender,2,,
+Total_Bilirubin,113,0.4,75.0
+Total_Protiens,58,2.7,9.6

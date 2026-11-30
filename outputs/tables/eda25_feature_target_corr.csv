@@ -1,0 +1,11 @@
+,correlation_with_liver_flag
+Direct_Bilirubin,0.2460463415734916
+Total_Bilirubin,0.22020756467491956
+Alkaline_Phosphotase,0.1848656058182738
+Alamine_Aminotransferase,0.16341615674890297
+Aspartate_Aminotransferase,0.1519337488964897
+Age,0.13735062681256094
+Gender_code,0.08241591416929264
+Total_Protiens,-0.03500823580385928
+Albumin,-0.16138782036614968
+Albumin_and_Globulin_Ratio,-0.1631313632439448

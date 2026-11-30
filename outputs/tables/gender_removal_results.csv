@@ -1,0 +1,5 @@
+Model,Accuracy (%),F1
+Logistic Regression,66.38,0.59
+Random Forest,63.79,0.587
+SVM,62.93,0.486
+Decision Tree,61.21,0.516

@@ -1,0 +1,12 @@
+,correlation
+Target,1.0
+Direct_Bilirubin,0.24627292851767452
+Total_Bilirubin,0.22021794023640465
+Alkaline_Phosphotase,0.18336329528335144
+Alamine_Aminotransferase,0.16311694118293893
+Aspartate_Aminotransferase,0.15183446457192284
+Age,0.13316358325423522
+Gender,0.08134944523289107
+Total_Protiens,-0.03361376899028438
+Albumin,-0.15976956413427718
+Albumin_and_Globulin_Ratio,-0.1631313632439448
