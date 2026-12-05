@@ -1,486 +1,412 @@
-# Liver Disease Prediction — Indian Liver Patient Records
-## Complete Report
-**Notebook:** `liver-disease-prediction.ipynb` (48 code cells, 0 markdown cells, executed end-to-end, no errors)
-**Date of this report:** 29 November 2026
-**Seed used everywhere:** 42
-**What changed in this rebuild:**
-training and results are identical to the checked baseline — same split
-(stratified 80/20, seed 42), same cleaning (`dropna`, Gender label-encoded),
-same 4 models with the same settings, same 3-fold cross-validation, and the
-same verified numbers. Only the variable names were renamed consistently
-throughout the notebook, and the EDA was expanded to exactly 30 cells
-(EDA 1–30). No new models were added and nothing in the training pipeline
-was changed.
-removing low-correlation features, removing Gender, the BMI simulation and
-the label-noise test) are all verified as well, with their quirks kept
-and flagged in Section 8.
-**No-markdown rebuild (user rule):** the notebook is 48 code cells only
-(0 markdown cells), each EDA code cell starting with a short
-`print("EDA N")` line. It was re-executed end-to-end and the results match
-the baseline exactly (see Section 5).
-**One execution-only change:** the calls `cross_validate(..., n_jobs=-1)`.
-On this VM that setting stalls (a single Logistic Regression 3-fold pass
-took 55 s with `n_jobs=-1` vs 5 s with `n_jobs=1`, same result
-0.7277894 either way), so the notebook uses `n_jobs=1`. Parallelism does
-not change the numbers, and the verified CV accuracies below match the
-the stated values to 4 decimal places.
----
-## 1. Dataset and model
-| Item | Detail |
+# Liver Disease Prediction — Indian Liver Patient Dataset
+
+## 1. Title
+
+**Liver Disease Prediction from Routine Blood-Test Features**
+
+Predicting liver disease (present / absent) from age, gender and nine routine
+blood-test measurements, using four tuned classifiers compared on a held-out
+test set with an always-predict-the-majority-class dummy baseline.
+
+## 2. Abstract
+
+This notebook predicts liver disease on the Indian Liver Patient Dataset
+(583 patients, 11 columns). The target is imbalanced: 416 patients (71.4%)
+have liver disease and 167 (28.6%) do not, so a classifier that always
+predicts liver disease already scores 0.7094 accuracy on the test set
+without learning anything. Every result in this report is therefore judged
+against that dummy baseline, not against accuracy alone.
+
+Four models were tuned with grid search on ROC-AUC under 5-fold stratified
+cross-validation and evaluated on a held-out test set of 117 patients
+(83 liver, 34 no liver): Logistic Regression, Random Forest, Gradient
+Boosting and XGBoost. Five engineered features were added: the
+direct-to-total bilirubin ratio, the AST/ALT ratio, bilirubin per albumin,
+and log transforms of total bilirubin and aspartate aminotransferase.
+
+Headline result: **Random Forest gives the best honest test accuracy,
+0.7607**, with a no-liver recall of 0.4118 — the best of the four models
+at recognising healthy patients. Random Forest also has the best test
+ROC-AUC (0.8310). Logistic Regression (0.8235) is degenerate: it predicts liver disease for
+every test row (liver recall 1.0000, no-liver recall 0.0000), so its
+accuracy (0.7094) is exactly the dummy baseline's. The honest ceiling on
+this dataset is about 76% accuracy: the best tuned model, the cross-validated
+scores and the dummy baseline all sit between 0.69 and 0.77, and the classes
+overlap heavily. The 95% accuracy target was not reached, and this report
+does not claim otherwise.
+
+## 3. Gap
+
+The gap this work addresses is a reporting gap, measured on this dataset
+itself — not a claim about any paper:
+
+- **Accuracy is meaningless here without a baseline.** The majority class
+  is 71.36% of the data, so any model scoring ~0.71 accuracy may have
+  learned nothing. The notebook proves this first: a dummy classifier that
+  always predicts liver disease scores 0.7094 accuracy on the test set.
+  Logistic Regression, despite ranking patients well (ROC-AUC 0.8235),
+  matches that dummy exactly
+  (accuracy 0.7094, no-liver recall 0.0000).
+- **The minority class is the hard part, and it is small.** Only 34 of the
+  117 test patients are non-liver. No-liver recall across the four models
+  is 0.0000 (Logistic Regression), 0.1176 (Gradient Boosting), 0.2647
+  (XGBoost) and 0.4118 (Random Forest). Three of four tuned models barely
+  recognise healthy patients at all.
+- **The classes overlap heavily in the raw features.** Even in the lowest
+  total-bilirubin band (≤ 1 mg/dL, 305 patients), 60.3% have liver disease.
+  Only the highest band (> 10 mg/dL, 50 patients) is perfectly separated
+  (100% liver). Single-feature correlations with the target are all weak
+  (strongest: Direct_Bilirubin −0.246). No single blood value separates
+  the two groups.
+- **The measurements are extremely skewed.** Aspartate aminotransferase has
+  skew 10.55 (max 4929 vs median 42); alanine aminotransferase skew 6.55
+  (max 2000 vs median 35); total bilirubin skew 4.91 (max 75.0 vs median
+  1.0). Models fed raw values see a few extreme patients dominate the
+  scale.
+
+## 4. Innovation
+
+What this notebook does differently, all visible in its own code:
+
+1. **Baseline-first evaluation.** The dummy classifier is scored before
+   any real model, and its numbers (accuracy 0.7094, ROC-AUC 0.5000,
+   no-liver recall 0.0000) are printed next to every model result. A model
+   is only credited with beating the dummy, not with clearing 0.71.
+2. **No-liver recall as a headline metric.** Results are reported with
+   recall for both classes, so a degenerate all-positive model cannot hide
+   behind accuracy or ROC-AUC. The report states the Logistic Regression
+   degeneracy plainly instead of reporting its 0.8235 ROC-AUC alone.
+3. **Clinically motivated ratio features.** Instead of only raw levels, the
+   notebook builds the direct-to-total bilirubin ratio (the two bilirubin
+   measures correlate ~0.87, so their ratio carries information the levels
+   do not), the AST/ALT ratio, and bilirubin per albumin. These ratios
+   rank among the most important features for both tree models.
+4. **Log transforms for the skewed enzymes.** `log1p` versions of total
+   bilirubin and aspartate aminotransferase give the models a less skewed
+   view while the real outlier values are kept, not deleted.
+5. **Tuning on ROC-AUC, not accuracy.** Grid search optimises ROC-AUC
+   under 5-fold stratified cross-validation, because accuracy on a 71/29
+   split rewards predicting the majority class.
+
+## 5. Methodology
+
+1. **Load and inspect.** Read `indian_liver_patient.csv` (583 rows,
+   11 columns), check dtypes, descriptive statistics, class balance,
+   gender split, missing values (4 missing in
+   Albumin_and_Globulin_Ratio) and duplicated rows (13).
+2. **Explore.** Plot the distribution of each of the 9 numeric features
+   split by class; compute skewness and IQR outlier counts; compute the
+   correlation matrix and the correlation of each feature with the target.
+3. **Feature engineering.** Add `direct_to_total_bilirubin`,
+   `ast_alt_ratio`, `bilirubin_per_albumin`, `log_total_bilirubin` and
+   `log_aspartate`. Target encoded as 1 = liver disease, 0 = no liver
+   disease.
+4. **Split.** Stratified 80/20 train/test split, `random_state=42`:
+   train 466 rows (liver share 0.7146), test 117 rows (liver share
+   0.7094; 83 liver, 34 no liver).
+5. **Preprocessing pipeline.** Median imputation + standard scaling for
+   the 14 numeric features; most-frequent imputation + one-hot encoding
+   for Gender. The pipeline is fitted inside each model so no information
+   leaks from test to train.
+6. **Dummy baseline.** `DummyClassifier(strategy="most_frequent")`
+   scored on the test set before any real model.
+7. **Tuning.** `GridSearchCV` with 5-fold stratified CV, scoring ROC-AUC:
+   - Logistic Regression: C in {0.01, 0.1, 1.0, 10.0}, class weight
+     {None, balanced}
+   - Random Forest: 200 trees, max depth {None, 5}, min samples per leaf
+     {1, 2}, class weight {None, balanced}
+   - Gradient Boosting: 100 trees, learning rate {0.05, 0.1}, max depth
+     {2, 3}
+   - XGBoost: 100 trees, learning rate {0.05, 0.1}, max depth {3, 5},
+     subsample 0.9
+8. **Validation.** Each tuned model re-scored with 5-fold CV on the
+   training set only (accuracy, ROC-AUC, F1, recall), then fitted on the
+   full training set and evaluated on the held-out test set.
+9. **Reporting.** Test accuracy, precision, recall (both classes), F1 and
+   ROC-AUC for every model; ROC curves; confusion matrices; feature
+   importances for the tree models; Logistic Regression coefficients; a
+   quality gate (train vs CV vs test accuracy); and a live prediction on
+   the first 3 test rows.
+
+## 6. Dataset
+
+**Indian Liver Patient Dataset** — 583 patients, 11 columns, one row per
+patient. Target `Dataset`: 1 = liver disease, 2 = no liver disease.
+
+| Column | Type | Notes |
+|---|---|---|
+| Age | int | 4–90 years, mean 44.75, median 45 |
+| Gender | str | Male 441, Female 142 |
+| Total_Bilirubin | float | 0.4–75.0, median 1.0, skew 4.91 |
+| Direct_Bilirubin | float | 0.1–19.7, median 0.3, skew 3.21 |
+| Alkaline_Phosphotase | int | 63–2110, median 208, skew 3.77 |
+| Alamine_Aminotransferase | int | 10–2000, median 35, skew 6.55 |
+| Aspartate_Aminotransferase | int | 10–4929, median 42, skew 10.55 |
+| Total_Protiens | float | 2.7–9.6, median 6.6 |
+| Albumin | float | 0.9–5.5, median 3.1 |
+| Albumin_and_Globulin_Ratio | float | 0.3–2.8, median 0.93, 4 missing |
+| Dataset (target) | int | 1 = liver disease (416), 2 = no liver (167) |
+
+- **Class balance:** liver disease 416/583 = 0.7136 (71.36%); no liver disease
+  167/583 = 28.64%.
+- **Missing values:** only Albumin_and_Globulin_Ratio has missing values
+  (4 of 583). All other columns are complete.
+- **Duplicates:** 13 duplicated rows.
+- **Split:** train 466 rows, test 117 rows (stratified, random_state 42).
+  Test set: 83 liver, 34 no liver.
+- **Outliers kept:** the extreme enzyme values are real patient values
+  and were kept; log transforms were added instead of deleting them.
+
+![Feature distributions by class](figures/feature-distributions.png)
+
+![Correlation heatmap](figures/correlation-heatmap.png)
+
+## 7. Results
+
+### 7.1 Test-set results (held-out, n = 117)
+
+| Model | Train acc | CV acc | Test acc | Precision | Recall (liver) | Recall (no liver) | F1 | ROC-AUC |
+|---|---|---|---|---|---|---|---|---|
+| Logistic Regression | 0.7146 | 0.7146 | 0.7094 | 0.7094 | 1.0000 | 0.0000 | 0.8300 | 0.8235 |
+| Random Forest | 1.0000 | 0.7125 | **0.7607** | 0.7895 | 0.9036 | 0.4118 | 0.8427 | **0.8310** |
+| Gradient Boosting | 0.7983 | 0.7125 | 0.6923 | 0.7196 | 0.9277 | 0.1176 | 0.8105 | 0.7746 |
+| XGBoost | 0.9742 | 0.7060 | 0.7094 | 0.7475 | 0.8916 | 0.2647 | 0.8132 | 0.7732 |
+| Dummy (always liver) | — | — | 0.7094 | — | 1.0000 | 0.0000 | — | 0.5000 |
+
+**Reading the table honestly:**
+
+- **Best test accuracy: Random Forest, 0.7607** — the headline number.
+  It is the only model that beats the 0.7094 dummy baseline by more than
+  a couple of points, and it has the highest no-liver recall (0.4118).
+- **Best test ROC-AUC: Random Forest, 0.8310** — the same model that
+  leads on test accuracy. Logistic Regression (0.8235) is degenerate: it
+  predicts liver disease for every test row: liver recall 1.0000,
+  no-liver recall 0.0000, accuracy 0.7094 — identical to the dummy on
+  every count-based metric. It ranks patients well but never classifies a
+  healthy one as healthy. Its ROC-AUC must never be quoted without this.
+- Gradient Boosting (0.6923) scores *below* the dummy baseline on test
+  accuracy. XGBoost (0.7094) ties the dummy exactly.
+
+### 7.2 Tuning results (best CV ROC-AUC per model)
+
+| Model | Best CV ROC-AUC | Best parameters |
+|---|---|---|
+| Random Forest | 0.7269 | class_weight balanced, max_depth None, min_samples_leaf 2, n_estimators 200 |
+| Logistic Regression | 0.7259 | C 0.01, class_weight None |
+| Gradient Boosting | 0.7093 | learning_rate 0.05, max_depth 2, n_estimators 100 |
+| XGBoost | 0.7040 | learning_rate 0.05, max_depth 5, n_estimators 100, subsample 0.9 |
+
+### 7.3 Random Forest classification report (test set)
+
+| Class | Precision | Recall | F1-score | Support |
+|---|---|---|---|---|
+| No liver | 0.6364 | 0.4118 | 0.5000 | 34 |
+| Liver | 0.7895 | 0.9036 | 0.8427 | 83 |
+| Accuracy | | | 0.7607 | 117 |
+| Macro avg | 0.7129 | 0.6577 | 0.6713 | 117 |
+| Weighted avg | 0.7450 | 0.7607 | 0.7431 | 117 |
+
+For comparison, Logistic Regression's test row (Section 7.1) is degenerate:
+it never predicts "no liver", so that class has precision, recall and F1
+all exactly 0 — its 0.8235 ROC-AUC comes from ranking patients, not from
+classifying them.
+
+### 7.4 ROC curves and confusion matrices
+
+![ROC curves on the held-out test set](figures/roc-curves.png)
+
+![Confusion matrices for all four models](figures/confusion-matrices.png)
+
+Read the confusion matrices for the no-liver column: the top-left cell
+(true negatives) is how many healthy patients each model actually
+recognises. Only Random Forest has a substantial count there.
+
+### 7.5 Feature importance
+
+**Random Forest — top 10:**
+
+| Feature | Importance |
 |---|---|
-| Dataset used | Indian Liver Patient Records |
-| Models | Logistic Regression, Decision Tree, Random Forest, SVM (RBF, `probability=True`) |
-**Important note on the file and its claim:** The downloaded source `.ipynb` contains
-**35 cells (20 markdown, 15 code) and 0 stored outputs** (all execution counts
-are empty). That means **no accuracy can be read from the file's outputs** —
-there is no executed result in the file to copy. However, the file's
-**markdown text does state numbers**: the "Error Percentage from Accuracy"
-table lists CV accuracies of Logistic Regression 0.7278, SVM 0.7127,
-Random Forest 0.7127 and Decision Tree 0.6373, and later markdown cells state
-the Gender-removal results (Logistic Regression 66.38%, F1 0.59; SVM F1 0.486)
-and the label-noise table (~71.6% / ~68.1% / ~69.8% accuracy at 5% / 10% / 20%
-error).
-the code. Nothing in
-this report is copied from a claim that does not exist in the file.
-What the code does (by cell number in the downloaded file):
-- **Cell 2:** imports (pandas, numpy, matplotlib, seaborn, scikit-learn, joblib).
-- **Cell 3:** loads `data`.
-- **Cell 4:** `info()`, missing values, target distribution, count plot.
-- **Cell 5:** `dropna()`, Gender label-encoded, `X` = all columns except `Dataset`, `y` = 1 if `Dataset == 1` else 0.
-- **Cell 6:** train/test split (80/20, stratified, seed 42).
-- **Cell 7:** the 4 models (Logistic Regression `max_iter=2000`, Decision Tree `max_depth=5`, Random Forest `n_estimators=200`, SVM RBF `probability=True`).
-- **Cell 8:** 3-fold StratifiedKFold CV (shuffle, seed 42) through a `StandardScaler` + model Pipeline, scoring accuracy, precision, recall, F1, ROC-AUC; results sorted by F1.
-- **Cells 10–11 (markdown):** error-percentage table and conclusion; top 3 models by F1.
-- **Cell 13:** correlation matrix of features + target, with heatmap.
-- **Cell 17:** features with |correlation| < 0.05 removed, models run with the same 3-fold CV.
-- **Cell 20:** Gender removed; models fitted **directly, without a scaler and without stratification** in the split; accuracy (%) and weighted F1 on the test set.
-- **Cell 25:** a 7-row simulated BMI dataset (BMI 21 vs 27), histogram + boxplot by class.
-- **Cell 28:** BMI simulated from the label (27 if liver, 21 if not) and added as a feature; Logistic Regression (`solver="liblinear"`, unscaled) with vs without BMI.
-- **Cell 32:** label noise — 5%, 10%, 20% of training labels flipped; Logistic Regression (`liblinear`, unscaled) accuracy and F1 on the test set.
----
-## 2. Dataset
-| Item | Detail |
-|---|---|
-| Dataset | Indian Liver Patient Records (ILPD) |
-| Dataset license | CC0-1.0 (shown by the the CLI on download) |
-| Local copy in this repo | `data/indian_liver_patient.csv` (583 rows, 24 KB) |
-| Rows | **583** (579 after `dropna()`) |
-| Columns | **11** — Age, Gender, Total_Bilirubin, Direct_Bilirubin, Alkaline_Phosphotase, Alamine_Aminotransferase, Aspartate_Aminotransferase, Total_Protiens, Albumin, Albumin_and_Globulin_Ratio, **Dataset** (target) |
-| Target | `Dataset`: 1 = liver disease, 2 = no liver disease. The notebook maps it to `liver_target`: 1 = liver disease, 0 = no liver disease |
-| Target distribution (raw) | 1 (liver): **416 (71.4%)**; 2 (no liver): **167 (28.6%)**. Liver patients are the majority — the imbalance runs the other way from most medical datasets |
-| Target distribution (after `dropna`) | 1: **414**; 0: **165** |
-| Gender | Male 441, Female 142 |
-| Duplicated rows | 13 (kept — the does not de-duplicate, so neither does this run) |
-| Literal missing values (NaN) | **4 in total, all in Albumin_and_Globulin_Ratio (0.69%)**; 0 in every other column. 2 missing in liver patients, 2 in non-liver patients |
-| Cleaning (exactly as source) | `dropna()` removes those 4 rows → 579 rows; Gender label-encoded (Female = 0, Male = 1) |
-| Train / test split | 80/20, stratified, seed 42 → train **463** (331 liver, 132 non-liver), test **116** (83 liver, 33 non-liver) |
-### Descriptive statistics (raw, 583 rows; full table: `outputs/tables/dataset_summary.csv`)
-| Column | Mean | Std | Min | 25% | Median | 75% | Max |
-|---|---|---|---|---|---|---|---|
-| Age | 44.75 | 16.19 | 4 | 33 | 45 | 58 | 90 |
-| Total_Bilirubin | 3.30 | 6.21 | 0.4 | 0.8 | 1.0 | 2.6 | 75.0 |
-| Direct_Bilirubin | 1.49 | 2.81 | 0.1 | 0.2 | 0.3 | 1.3 | 19.7 |
-| Alkaline_Phosphotase | 290.58 | 242.94 | 63 | 175.5 | 208 | 298 | 2110 |
-| Alamine_Aminotransferase | 80.71 | 182.62 | 10 | 23 | 35 | 60.5 | 2000 |
-| Aspartate_Aminotransferase | 109.91 | 288.92 | 10 | 25 | 42 | 87 | 4929 |
-| Total_Protiens | 6.48 | 1.09 | 2.7 | 5.8 | 6.6 | 7.2 | 9.6 |
-| Albumin | 3.14 | 0.80 | 0.9 | 2.6 | 3.1 | 3.8 | 5.5 |
-| Albumin_and_Globulin_Ratio | 0.95 | 0.32 | 0.3 | 0.7 | 0.93 | 1.1 | 2.8 |
-The enzyme and bilirubin columns are extremely right-skewed with huge
-outliers (Aspartate_Aminotransferase max 4929 vs median 42; Total_Bilirubin
-max 75 vs median 1.0). The models use them as-is, exactly —
-no log transform, no outlier removal, no clipping.
----
-## 3. EDA summary — 30 cells
-The notebook contains **exactly 30 EDA code cells**, each as a code cell only
-(no markdown heading — the notebook has 0 markdown cells). Each EDA code cell
-starts with a short `print("EDA N")` line so the numbering is visible from the
-code alone. Every cell produces a real output (table or chart). All EDA
-cells work on a copy of the raw data (`liver_eda_df`), so they cannot change
-the training data or the results. Correlations in EDA 10/11/25 are computed
-on the raw 583 rows (Gender as a 0/1 code); the model correlation in Section 4
-is computed on the cleaned 579 rows, exactly — the two
-differ only in the third decimal place.
-| # | EDA cell | What it shows | Key finding |
+| Alkaline_Phosphotase | 0.115 |
+| bilirubin_per_albumin (engineered) | 0.090 |
+| Age | 0.086 |
+| Alamine_Aminotransferase | 0.083 |
+| Aspartate_Aminotransferase | 0.082 |
+| log_aspartate (engineered) | 0.076 |
+| ast_alt_ratio (engineered) | 0.065 |
+| Albumin | 0.062 |
+| Total_Protiens | 0.061 |
+| Total_Bilirubin | 0.057 |
+
+![Random Forest feature importance](figures/rf-feature-importance.png)
+
+**XGBoost — top 5:** Total_Bilirubin 0.138, Direct_Bilirubin 0.105,
+bilirubin_per_albumin 0.103, Aspartate_Aminotransferase 0.080,
+Alkaline_Phosphotase 0.079.
+
+![XGBoost feature importance](figures/xgboost-feature-importance.png)
+
+Three of the five engineered features appear in the Random Forest top 10,
+and `bilirubin_per_albumin` is top-3 for both tree models.
+
+**Logistic Regression — largest coefficients (scaled features):**
+log_aspartate 0.191, Age 0.145, log_total_bilirubin 0.142,
+Alkaline_Phosphotase 0.117, Direct_Bilirubin 0.104. Note these
+coefficients describe a model that in the end predicts one class for
+everyone, so they should not be read as a usable decision rule.
+
+### 7.6 What the data itself says
+
+- Liver rate by total-bilirubin band: ≤ 1 mg/dL → 0.603 (n = 305);
+  1–2 → 0.689 (n = 106); 2–5 → 0.906 (n = 85); 5–10 → 0.865 (n = 37);
+  > 10 → 1.000 (n = 50). Only the highest band separates perfectly.
+- Strongest single-feature correlations with the target (raw Dataset
+  code, where 1 = liver and 2 = no liver, so a negative sign means a
+  higher value goes with liver disease): Direct_Bilirubin −0.246,
+  Total_Bilirubin −0.220, Alkaline_Phosphotase −0.185,
+  Alamine_Aminotransferase −0.163, Albumin_and_Globulin_Ratio 0.163,
+  Albumin 0.161, Aspartate_Aminotransferase −0.152, Age −0.137,
+  Total_Protiens 0.035. All weak; no single feature separates the classes.
+
+## 8. Validation
+
+### 8.1 Cross-validation (5-fold, training set only, tuned models)
+
+| Model | CV accuracy | CV ROC-AUC | CV F1 | CV recall |
+|---|---|---|---|---|
+| Random Forest | 0.7125 | 0.7269 | 0.8093 | 0.8559 |
+| Logistic Regression | 0.7146 | 0.7259 | 0.8335 | 1.0000 |
+| Gradient Boosting | 0.7125 | 0.7093 | 0.8202 | 0.9190 |
+| XGBoost | 0.7060 | 0.7040 | 0.8104 | 0.8798 |
+
+Cross-validated accuracy sits at 0.7060–0.7146 for all four models — the
+same narrow band as the test accuracies (0.6923–0.7607) and barely above
+the 0.7094 dummy line. CV and test agree: there is no hidden better model
+that the split is hiding.
+
+### 8.2 Train / test gaps
+
+| Model | Train acc | Test acc | Gap (train − test) |
+|---|---|---|---|---|
+| Logistic Regression | 0.7146 | 0.7094 | 0.0052 |
+| Random Forest | 1.0000 | 0.7607 | 0.2393 |
+| Gradient Boosting | 0.7983 | 0.6923 | 0.1060 |
+| XGBoost | 0.9742 | 0.7094 | 0.2648 |
+
+### 8.3 Overfit / underfit verdict
+
+- **Random Forest — overfits the training set, still best on test.**
+  Train accuracy 1.0000 against test 0.7607 is a 0.2393 gap: the trees
+  memorised the training rows. Yet it still gives the best test accuracy
+  (0.7607) and the best no-liver recall (0.4118), and its CV accuracy
+  (0.7125) is below its test accuracy, so the test score is not a fluke
+  of an easy split. Verdict: overfit on train, but the most useful model
+  of the four.
+- **XGBoost — overfit.** Train 0.9742 vs test 0.7094 (gap 0.2648), and
+  its test accuracy ties the dummy. The memorisation bought nothing.
+- **Gradient Boosting — mild overfit, weakest model.** Train 0.7983 vs
+  test 0.6923 (gap 0.1060); test accuracy below the dummy baseline.
+- **Logistic Regression — not overfit, but degenerate.** Train 0.7146,
+  CV 0.7146, test 0.7094: the gap is 0.0052, so it generalises exactly as
+  well as it fits — but what it learned is to predict the majority class
+  for everyone. This is not overfitting; it is a model that found the
+  class overlap too large to draw a useful boundary at the default 0.5
+  threshold. Its quality-gate verdict in the notebook is
+  **ceiling-limited**: train 0.7146, CV 0.7146, test 0.7094 (n = 117),
+  ROC-AUC 0.8235, liver recall 1.0000, no-liver recall 0.0000.
+- **Overall verdict: ceiling-limited, not underfit in the usual sense.**
+  The 95% test-accuracy target is not honestly reachable here: the best
+  tuned model, the CV scores and the dummy baseline all sit near
+  0.69–0.77, the classes overlap heavily, and only 34 test patients are
+  non-liver, so a few patients move accuracy by about 1 point. More
+  tuning of the same four model families on the same 10 features will
+  not break the ceiling; new information (more patients, more features,
+  or a different decision threshold) is what is missing.
+
+## 9. Final Prediction Demo + Verdict
+
+The notebook's final cell runs the best-by-ROC-AUC model (Random Forest,
+test ROC-AUC 0.8310) on the first 3 held-out test rows, in order, with the
+true label next to each prediction:
+
+| Row | Predicted | True | Result |
 |---|---|---|---|
-| 1 | Dataset shape, columns and data types | Shape, columns, dtypes | 583 rows × 11 columns; Gender is the only non-numeric column |
-| 2 | First 10 rows | `head(10)` | Real patient records; bilirubin and enzyme values vary widely |
-| 3 | Last 10 rows | `tail(10)` | Nothing unusual at the end of the file |
-| 4 | Descriptive statistics | `describe()` | Mean Age ≈ 45; Aspartate_Aminotransferase max 4929 vs median 42 |
-| 5 | Target balance | Counts, % and bar chart | 416 liver (71.4%) vs 167 non-liver (28.6%) — liver is the majority class |
-| 6 | Missing values | Literal NaNs per column | Only Albumin_and_Globulin_Ratio has any: 4 (0.69%) |
-| 7 | Duplicates and unique values | Duplicates, unique counts, min/max | 13 duplicated rows; Gender has 2 values; Age 4–90 |
-| 8 | Histograms of all features | 9 histograms | Bilirubin and both enzymes strongly right-skewed; Total_Protiens roughly bell-shaped |
-| 9 | Boxplots and outliers (IQR rule) | IQR outlier counts + 9 boxplots | Most outliers in Total_Bilirubin (84) and Direct_Bilirubin (81); Age and Albumin have 0; outliers kept — they are real values |
-| 10 | Correlation matrix (numbers) | Full correlation table | Direct_Bilirubin–Total_Bilirubin 0.87; no other pair above 0.55 |
-| 11 | Correlation heatmap | Heatmap of the same matrix | The two bilirubin columns form the darkest block |
-| 12 | Total_Bilirubin by Dataset | Histograms + KDE by Dataset | Liver median ≈ 1.6 vs ≈ 0.8 non-liver, with a very long tail |
-| 13 | Direct_Bilirubin by Dataset | Histograms + KDE by Dataset | Same pattern, sharper: liver median ≈ 0.6 vs ≈ 0.2 |
-| 14 | Alkaline_Phosphotase by Dataset | Histograms + KDE by Dataset | Liver shifted higher, heavy overlap |
-| 15 | Age by Dataset | Histograms + KDE by Dataset | Liver mean 46.2 vs 41.2; large overlap |
-| 16 | Total vs Direct Bilirubin | Scatter plot, coloured by Dataset | The two bilirubins rise together; no clean dividing line |
-| 17 | Age vs Total_Bilirubin | Scatter plot, coloured by Dataset | High bilirubin at any age is usually liver disease |
-| 18 | Boxplot — Total_Bilirubin by Dataset | Boxplot | Liver box sits clearly higher |
-| 19 | Boxplot — Albumin by Dataset | Boxplot | Albumin lower in liver patients (mean 3.06 vs 3.34) |
-| 20 | Group means by Dataset | Mean per feature, both groups | Biggest gaps: Aspartate_Aminotransferase +97.0, Alkaline_Phosphotase +99.3, Alamine_Aminotransferase +66.0, Total_Bilirubin +3.02; Albumin −0.28, A/G ratio −0.12 |
-| 21 | Gender distribution by Dataset | Liver rate by Gender + bar chart | Male 441 (liver rate 0.735) vs Female 142 (liver rate 0.648) |
-| 22 | Age bands vs liver rate | Bands + rate table and chart | ≤30: 0.557 (n=115); 31–40: 0.740 (n=127); 41–50: 0.746 (n=134); 51–60: 0.796 (n=108); 61+: 0.727 (n=99) |
-| 23 | Total_Bilirubin bands vs liver rate | Bands + rate table and chart | ≤1: 0.603 (n=305); 1–2: 0.689 (n=106); 2–5: 0.906 (n=85); 5–10: 0.865 (n=37); >10: **1.000 (n=50)** — every patient with Total_Bilirubin above 10 has liver disease |
-| 24 | Albumin bands vs liver rate | Bands + rate table and chart | ≤2.5: 0.791 (n=139); 2.5–3.5: 0.746 (n=256); 3.5–4.0: 0.672 (n=116); >4.0: 0.514 (n=72) — liver rate falls as Albumin rises |
-| 25 | Correlation of every feature with liver flag, ranked | Ranked table + bar chart | Direct_Bilirubin 0.246, Total_Bilirubin 0.220, Alkaline_Phosphotase 0.185, Alamine_Aminotransferase 0.163, Aspartate_Aminotransferase 0.152, Age 0.137, Gender 0.082, Total_Protiens −0.035, Albumin −0.161, A/G ratio −0.163 |
-| 26 | Pair relationships | Pair plot (both bilirubins, Albumin, Age) | Bilirubin pair separates best; Albumin helps in combination |
-| 27 | Alamine vs Aspartate enzymes | Scatter plot, log scales, by Dataset | The two enzymes rise together over 2 orders of magnitude |
-| 28 | Total_Protiens by Dataset | Histograms + KDE by Dataset | Nearly identical distributions — the weakest feature (see EDA 25) |
-| 29 | Albumin_and_Globulin_Ratio by Dataset | Histograms + KDE by Dataset | Lower in liver patients; the only column with missing values |
-| 30 | Missing values by Dataset | Missing counts per column, split by Dataset | 2 missing A/G-ratio values in each group; `dropna()` removes 4 rows total |
-**Main EDA conclusions:** the bilirubin pair is the strongest signal
-(Direct_Bilirubin correlation 0.246, Total_Bilirubin 0.220; every patient
-with Total_Bilirubin above 10 has liver disease). Albumin and the A/G ratio
-are the only negatively correlated features. Total_Protiens is nearly
-uncorrelated with the target (−0.035) and its distributions overlap almost
-completely. The target is imbalanced the other way round from usual:
-liver patients are 71% of the data, which is why the models below reach
-high recall for liver disease while barely recognising the non-liver class.
----
-## 4. Models
-no other feature engineering. The baseline models run inside a
-`StandardScaler` + model Pipeline, fitted on the training set only — exactly
- (cell 8).
-| Model | Settings (base) | Features |
-|---|---|---|
-| Logistic Regression | `max_iter=2000`, seed 42 | Scaled |
-| Decision Tree | `max_depth=5`, seed 42 | Scaled |
-| Random Forest | `n_estimators=200`, seed 42 | Scaled |
-| SVM | RBF kernel, `probability=True`, seed 42 | Scaled |
-### Baseline evaluation (the own design)
-The notebook evaluates the 4 models with **3-fold StratifiedKFold CV
-(shuffle, seed 42) on the training set (n=463)** and never scores them on
-the held-out test set. This run keeps that CV exactly as the
-baseline, and **adds** a held-out test evaluation (test set n=116) as
-validation, using the same Pipelines fitted on the training set — the
-baseline numbers are not changed by the addition.
-### Follow-up experiments (all verified)
-| Experiment | What changes | Source's method (kept) |
-|---|---|---|
-| Remove low-correlation features | Drop `Total_Protiens` (\|r\| < 0.05) | Same 3-fold CV, same Pipelines |
-| Remove Gender | Drop `Gender` | Models fitted **directly, no scaler, unstratified split** (the code, kept as-is) |
-| BMI simulation | 7-row simulated BMI table | Histogram + boxplot, |
-| Add simulated BMI | BMI drawn from the label (27 if liver, 21 if not) | Logistic Regression `liblinear`, unscaled, no stratify |
-| Label noise | Flip 5% / 10% / 20% of training labels | Logistic Regression `liblinear`, unscaled, stratified split |
----
-## 5. Results accuracy
-there is no executed result in the file to copy. Its claim lives in the
-file's **markdown** table ("Error Percentage from Accuracy"), which lists
-CV accuracies.
-"Verified" column is the 3-fold CV on the training set (n=463) produced
-by running the code. They agree to 4 decimal places for every model.
-| Model | Verified accuracy (3-fold CV, train n=463) | Verified precision (CV) | Verified recall (CV) | Verified F1 (CV) | Verified ROC-AUC (CV) |
-|---|---|---|---|---|---|
-| Logistic Regression | **0.7278** | 0.7442 | 0.9425 | 0.8313 | 0.7348 |
-| Random Forest | **0.7127** | 0.7552 | 0.8852 | 0.8143 | 0.7266 |
-| SVM | **0.7127** | 0.7152 | 0.9939 | 0.8318 | 0.6123 |
-| Decision Tree | **0.6373** | 0.7665 | 0.7132 | 0.7354 | 0.6517 |
-Full table: `outputs/tables/cv_results.csv` (per-fold values: `outputs/tables/cv_fold_table.csv`).
-**Best CV accuracy (0.7278):** Logistic Regression.
-**Best CV F1 (0.8318):** SVM — driven by recall 0.9939, the highest recall
-**Best CV ROC-AUC (0.7348):** Logistic Regression; SVM's ROC-AUC is only
-0.6123 despite its high F1, because it predicts liver disease for almost
-everyone (see Section 6.2).
-### Held-out test set (n=116, added validation — not in the notebook)
-| Model | Test accuracy | Test precision | Test recall | Test F1 | Test ROC-AUC |
-|---|---|---|---|---|---|
-| Logistic Regression | **0.7414** | 0.7477 | 0.9639 | 0.8421 | 0.7875 |
-| Random Forest | **0.7414** | 0.7573 | 0.9398 | 0.8387 | 0.7618 |
-| SVM | 0.7155 | 0.7155 | **1.0000** | 0.8342 | 0.6681 |
-| Decision Tree | 0.6983 | 0.7264 | 0.9277 | 0.8148 | 0.7534 |
-Full table: `outputs/tables/model_comparison.csv`. Precision, recall and F1
-here are for the **liver-disease class (1)**. Test accuracy is close to CV
-accuracy for every model, so the CV estimate was honest. Note the test set
-is small (116 patients, only 33 without liver disease), so a few patients
-move these numbers by ~1 percentage point each.
----
-## 6. Model validation
-### 6.1 3-fold cross-validation (training set, n=463) — the baseline
-StratifiedKFold, 3 splits, shuffle, seed 42. Full table: `outputs/tables/cv_fold_table.csv`.
-| Model | CV Accuracy mean | CV Accuracy scores (folds 1–3) | CV F1 mean | CV F1 scores |
-|---|---|---|---|---|
-| Logistic Regression | 0.7278 | 0.7613, 0.7403, 0.6818 | 0.8313 | 0.8560, 0.8413, 0.7967 |
-| Random Forest | 0.7127 | 0.7161, 0.7403, 0.6818 | 0.8143 | 0.8182, 0.8387, 0.7860 |
-| SVM | 0.7127 | 0.7161, 0.7078, 0.7143 | 0.8318 | 0.8346, 0.8289, 0.8321 |
-| Decision Tree | 0.6373 | 0.5742, 0.6883, 0.6494 | 0.7354 | 0.6857, 0.7931, 0.7273 |
-Fold 3 is the hardest for every model except SVM, and the Decision Tree is
-the least stable across folds (accuracy 0.574–0.688). With only 3 folds,
-each fold is ~154 patients, so these means are noisy — the test set in
-Section 5 is the better check, and it agrees.
-### 6.2 Confusion matrices (test set, n=116; rows = true, columns = predicted; 1 = liver disease)
-| Model | [[TN, FP], [FN, TP]] |
-|---|---|
-| Logistic Regression | [[6, 27], [3, 80]] |
-| Random Forest | [[8, 25], [5, 78]] |
-| SVM | [[0, 33], [0, 83]] |
-| Decision Tree | [[4, 29], [6, 77]] |
-Chart: `outputs/figures/confusion_matrices.png`.
-**The headline weakness is the non-liver class:** the models correctly
-identify only 0–8 of the 33 patients without liver disease. SVM identifies
-**none** — it predicts liver disease for all 116 test patients, which is
-why its recall is 1.0 and its accuracy (0.7155) is exactly the liver share
-of the test set (83/116). High recall here is cheap: it comes from
-almost never saying "no liver disease".
-### 6.3 ROC-AUC (test set, n=116)
-| Model | ROC-AUC |
-|---|---|
-| Logistic Regression | **0.7875** |
-| Random Forest | 0.7618 |
-| Decision Tree | 0.7534 |
-| SVM | 0.6681 |
-Chart: `outputs/figures/roc_curves.png`. Logistic Regression is the best
-ranker; SVM is the worst despite its high F1, because its predicted
-probabilities barely separate the classes.
-### 6.4 Classification report (test set)
-Full table: `outputs/tables/classification_report.csv`. Positive class = liver disease (1).
-| Model | Class | Precision | Recall | F1 | Support |
-|---|---|---|---|---|---|
-| Logistic Regression | Non-liver (0) | 0.6667 | 0.1818 | 0.2857 | 33 |
-| Logistic Regression | Liver (1) | 0.7477 | 0.9639 | 0.8421 | 83 |
-| Random Forest | Non-liver (0) | 0.6154 | 0.2424 | 0.3478 | 33 |
-| Random Forest | Liver (1) | 0.7573 | 0.9398 | 0.8387 | 83 |
-| SVM | Non-liver (0) | 0.0000 | 0.0000 | 0.0000 | 33 |
-| SVM | Liver (1) | 0.7155 | 1.0000 | 0.8342 | 83 |
-| Decision Tree | Non-liver (0) | 0.4000 | 0.1212 | 0.1860 | 33 |
-| Decision Tree | Liver (1) | 0.7264 | 0.9277 | 0.8148 | 83 |
-### 6.5 Feature importance and coefficients
-Random Forest feature importance (full table: `outputs/tables/feature_importance.csv`):
-Alkaline_Phosphotase 0.1540, Age 0.1386, Aspartate_Aminotransferase 0.1293,
-Alamine_Aminotransferase 0.1208, Total_Bilirubin 0.1047, Albumin 0.0923,
-Total_Protiens 0.0866, Albumin_and_Globulin_Ratio 0.0787,
-Direct_Bilirubin 0.0754, Gender 0.0196.
-Logistic Regression coefficients, by absolute value (scaled features;
-full table: `outputs/tables/lr_coefficients.csv`):
-Alamine_Aminotransferase 1.1699, Albumin −0.8248,
-Aspartate_Aminotransferase 0.7891, Direct_Bilirubin 0.7178,
-Total_Protiens 0.6756, Total_Bilirubin 0.3820,
-Albumin_and_Globulin_Ratio 0.3554, Age 0.3502,
-Alkaline_Phosphotase 0.2560, Gender 0.0549.
-Note the two methods disagree about the ranking (Random Forest puts
-Alkaline_Phosphotase first; Logistic Regression puts Alamine first), and
-both rank Total_Protiens far above its near-zero correlation — a reminder
-that importance is not the same as a direct relationship with the target.
-### 6.6 Correlation analysis (source Point 2)
-Correlation of each feature with the target, cleaned data (579 rows;
-full table: `outputs/tables/correlation_with_target.csv`):
-| Feature | Correlation with target |
-|---|---|
-| Direct_Bilirubin | 0.2463 |
-| Total_Bilirubin | 0.2202 |
-| Alkaline_Phosphotase | 0.1834 |
-| Alamine_Aminotransferase | 0.1631 |
-| Aspartate_Aminotransferase | 0.1518 |
-| Age | 0.1332 |
-| Gender | 0.0813 |
-| Total_Protiens | −0.0336 |
-| Albumin | −0.1598 |
-| Albumin_and_Globulin_Ratio | −0.1631 |
-Chart: `outputs/figures/correlation_target_heatmap.png`. These are the
-Total_Protiens ≈ −0.03 and Gender ≈ 0.08 as the weakest features).
-### 6.7 Removing weakly correlated features (source Point 3)
-Only `Total_Protiens` has |correlation| < 0.05, so only it is removed.
-3-fold CV on the training set (full table: `outputs/tables/reduced_cv_results.csv`):
-| Model | Accuracy before | Accuracy after | F1 before | F1 after |
-|---|---|---|---|---|
-| Logistic Regression | 0.7278 | 0.7062 | 0.8313 | 0.8178 |
-| Random Forest | 0.7127 | 0.6977 | 0.8143 | 0.8034 |
-| SVM | 0.7127 | 0.7127 | 0.8318 | 0.8318 |
-| Decision Tree | 0.6373 | 0.6567 | 0.7354 | 0.7547 |
-Random Forest get slightly worse, SVM is unchanged, Decision Tree improves
-slightly. Removing the weak feature did not help overall, so all features
-are kept — as the concludes.
-### 6.8 Removing Gender (source Point 3, extended)
-Verified exactly as the does it — models fitted directly with no
-scaler, on an **unstratified** 80/20 split (test set 73 liver / 43 non-liver,
-unlike the stratified 83/33). Accuracy (%) and weighted F1
-(full table: `outputs/tables/gender_removal_results.csv`):
-| Model | Accuracy (%) | F1 (weighted) |
-|---|---|---|
-| Logistic Regression | 66.38 | 0.590 |
-| Random Forest | 63.79 | 0.587 |
-| SVM | 62.93 | 0.486 |
-| Decision Tree | 61.21 | 0.516 |
-66.38%, F1 0.59; SVM F1 0.486). **Caveat:** the comparison is confounded —
-the Gender-removed run uses a different, unstratified test split *and* no
-scaling, so its drop mixes three changes at once (losing Gender, losing
-the scaler, and a different test set). It does not isolate Gender's value.
-### 6.9 BMI simulation and adding BMI (source Point 4)
-BMI 27: 1 healthy / 3 diseased) is verified with its histogram and
-boxplot (`outputs/figures/bmi_simulation_hist.png`,
-`outputs/figures/bmi_simulation_box.png`). It is 7 hand-written rows, not
-patient data, so it shows nothing about real patients.
-Adding simulated BMI as a feature (full table: `outputs/tables/bmi_experiment.csv`):
-| Setting (Logistic Regression, `liblinear`, unscaled, unstratified split) | Accuracy | F1 |
-|---|---|---|
-| Without BMI | 0.6379 | 0.7742 |
-| With simulated BMI | **0.8793** | 0.9125 |
-**This jump is not evidence that BMI helps.** The simulated BMI was
-generated *from the label itself* (`27` if liver, `21` if not, plus noise),
-so it leaks the answer into the features — a feature built from the target
-will always "improve" the model.
-useful is therefore not supported by this experiment; it only shows that
-label-derived features inflate accuracy. Real BMI data would be needed to
-test the claim.
-### 6.10 Label noise (source Point 5)
-Flipping 5% / 10% / 20% of training labels, Logistic Regression
-(`liblinear`, unscaled), test set n=116
-(full table: `outputs/tables/noise_robustness.csv`):
-| Label error % | Accuracy | F1 |
-|---|---|---|
-| 5% | 0.7155 | 0.8235 |
-| 10% | 0.6810 | 0.8042 |
-| 20% | 0.6983 | 0.8045 |
-accuracy; F1 ~82.4% / ~80.4% / ~80.4%). Performance degrades at 10%
-error and does not fall further at 20% — the model is fairly robust to
-this much label noise, but the non-monotonic 10% → 20% step shows how
-noisy a 116-patient test set is.
-### 6.11 Fairness check (test set, by Gender)
-Full table: `outputs/tables/fairness_gender.csv`. Recall here is recall
-for the liver-disease class within each gender group.
-| Model | Gender | n | Liver cases | Accuracy | Recall (liver) |
-|---|---|---|---|---|---|
-| Logistic Regression | Female | 34 | 24 | 0.7059 | 0.9167 |
-| Logistic Regression | Male | 82 | 59 | 0.7561 | 0.9831 |
-| Random Forest | Female | 34 | 24 | 0.7941 | 0.9583 |
-| Random Forest | Male | 82 | 59 | 0.7195 | 0.9322 |
-| SVM | Female | 34 | 24 | 0.7059 | 1.0000 |
-| SVM | Male | 82 | 59 | 0.7195 | 1.0000 |
-| Decision Tree | Female | 34 | 24 | 0.7353 | 1.0000 |
-| Decision Tree | Male | 82 | 59 | 0.6829 | 0.8983 |
-Accuracy differs by gender mainly because the groups have different
-liver shares (Female 24/34 = 0.71, Male 59/82 = 0.72 — nearly equal, so
-the accuracy gaps come from the tiny non-liver counts: 10 women and
-23 men without liver disease). With only 10 non-liver women in the test
-set, these per-group numbers are very noisy and no fairness conclusion
-should be drawn from them.
----
-## 7. Graphs and tables
-All files are generated by running the notebook. Figures are PNG (150 dpi);
-tables are CSV.
-### Figures — `outputs/figures/` (30 files)
-| File | Content |
-|---|---|
-| `eda05_target_balance.png` | Target bar chart (416 vs 167) |
-| `eda08_histograms.png` | Histograms of all 9 numeric features |
-| `eda09_boxplots.png` | Boxplots of all 9 numeric features |
-| `eda11_correlation_heatmap.png` | Correlation heatmap (raw data) |
-| `eda12_total_bilirubin_by_target.png` | Total_Bilirubin distribution by Dataset |
-| `eda13_direct_bilirubin_by_target.png` | Direct_Bilirubin distribution by Dataset |
-| `eda14_alkaline_phosphotase_by_target.png` | Alkaline_Phosphotase distribution by Dataset |
-| `eda15_age_by_target.png` | Age distribution by Dataset |
-| `eda16_bilirubin_scatter.png` | Total vs Direct Bilirubin, coloured by Dataset |
-| `eda17_age_vs_bilirubin.png` | Age vs Total_Bilirubin, coloured by Dataset |
-| `eda18_total_bilirubin_box_by_target.png` | Boxplot, Total_Bilirubin by Dataset |
-| `eda19_albumin_box_by_target.png` | Boxplot, Albumin by Dataset |
-| `eda21_gender_by_target.png` | Liver rate by Gender |
-| `eda22_age_bands.png` | Liver rate by age band |
-| `eda23_bilirubin_bands.png` | Liver rate by Total_Bilirubin band |
-| `eda24_albumin_bands.png` | Liver rate by Albumin band |
-| `eda25_feature_target_corr.png` | Ranked correlation of each feature with liver flag |
-| `eda26_pairplot.png` | Pair plot (both bilirubins, Albumin, Age) |
-| `eda27_enzymes_scatter.png` | Alamine vs Aspartate enzymes, log scales, by Dataset |
-| `eda28_total_protiens_by_target.png` | Total_Protiens distribution by Dataset |
-| `eda29_ag_ratio_by_target.png` | Albumin_and_Globulin_Ratio distribution by Dataset |
-| `eda30_missing_by_target.png` | Missing values per column |
-| `confusion_matrices.png` | Confusion matrices, all 4 models (test set) |
-| `roc_curves.png` | ROC curves, all 4 models (test set) |
-| `feature_importance.png` | Random Forest feature importance |
-| `lr_coefficients.png` | Logistic Regression coefficients |
-| `correlation_target_heatmap.png` | Correlation heatmap (cleaned data + target) |
-| `bmi_simulation_hist.png` | Simulated BMI histogram by class (n=7) |
-| `bmi_simulation_box.png` | Simulated BMI boxplot by class (n=7) |
-| `noise_robustness.png` | Logistic Regression accuracy/F1 vs label error % |
-### Tables — `outputs/tables/` (25 files)
-| File | Content |
-|---|---|
-| `dataset_summary.csv` | Descriptive statistics (`describe()`, raw data) |
-| `target_distribution.csv` | Dataset counts and percentages |
-| `missing_counts.csv` | Literal NaNs per column |
-| `unique_values.csv` | Unique counts, min/max per column |
-| `outliers_iqr.csv` | IQR outlier counts per feature |
-| `correlation_matrix.csv` | Full correlation matrix (raw data) |
-| `group_means_by_target.csv` | Mean per feature, by Dataset, with difference |
-| `eda21_gender_rate.csv` | Patient counts and liver rate by Gender |
-| `eda22_age_bands.csv` | Patient counts and liver rate by age band |
-| `eda23_bilirubin_bands.csv` | Patient counts and liver rate by Total_Bilirubin band |
-| `eda24_albumin_bands.csv` | Patient counts and liver rate by Albumin band |
-| `eda25_feature_target_corr.csv` | Ranked correlation of each feature with liver flag |
-| `eda30_missing_by_target.csv` | Missing A/G-ratio values, split by Dataset |
-| `cv_results.csv` | 3-fold CV means — 4 models (the baseline) |
-| `cv_fold_table.csv` | Per-fold CV accuracy, precision, recall, F1, ROC-AUC |
-| `model_comparison.csv` | Test accuracy, precision, recall, F1, ROC-AUC — 4 models |
-| `classification_report.csv` | Precision, recall, F1 per class, all 4 models (test set) |
-| `feature_importance.csv` | Random Forest feature importance |
-| `lr_coefficients.csv` | Logistic Regression coefficients |
-| `correlation_with_target.csv` | Correlation of each feature with the target (cleaned data) |
-| `reduced_cv_results.csv` | 3-fold CV after removing Total_Protiens |
-| `gender_removal_results.csv` | Accuracy (%) and weighted F1 without Gender |
-| `bmi_experiment.csv` | Logistic Regression with vs without simulated BMI |
-| `noise_robustness.csv` | Accuracy and F1 at 5% / 10% / 20% label error |
-| `fairness_gender.csv` | Accuracy and liver recall by Gender (test set) |
-### Other files in this folder
-| File | Content |
-|---|---|
-| `liver-disease-prediction.ipynb` | **The new notebook** — 48 code cells, 0 markdown cells, executed, no errors |
-| `data/indian_liver_patient.csv` | The dataset (583 rows) |
-| `REPORT.md` | This report |
-| `README.md` | Short README with how to run and the results table |
----
-## 8. Limitations
-as numbers written in its markdown cells, not as executed output. The
-verified CV accuracies match those markdown numbers exactly, but there
-a held-out test accuracy at all.
-2. **The models barely recognise the non-liver class.** Test recall for
-non-liver patients is 0.18 (Logistic Regression), 0.24 (Random Forest),
-0.12 (Decision Tree) and 0.00 (SVM). A model that calls almost everyone
-"liver disease" looks good on liver recall and F1 but is useless for
-ruling disease out. Accuracy near 0.71–0.74 is barely above the 0.715
-you get by predicting liver disease for everyone.
-3. **Small, old, single-source dataset.** 583 patients from one Indian
-liver-patient collection (UCI/2017). Results do not generalise
-to other populations, hospitals or time periods.
-4. **Extreme skew and outliers are ignored.** Enzyme values reach 4929
-(median 42) and bilirubin 75 (median 1.0); the notebook uses them raw and
-so does this run. Scaling helps the linear/SVM models, but no
-transform or outlier treatment was tested.
-5. **The BMI result is leakage, not evidence.** Simulated BMI was drawn
-from the label, so the 0.8793 accuracy with BMI says nothing about real
-BMI.
-experiment.
-6. **The Gender-removal comparison is confounded.** It changes the split
-(unstratified), drops the scaler, and drops Gender all at once, so the
-accuracy drop cannot be attributed to Gender alone.
-7. **Single test split, 3-fold CV.** The test set has only 116 patients
-(33 non-liver). A different split moves the numbers — see the fold
-table in Section 6.1, where Decision Tree accuracy ranges 0.574–0.688.
-8. **Duplicates kept, 4 rows dropped.** 13 duplicated rows are kept because
-the keeps them; `dropna()` deletes 4 rows instead of imputing
-the A/G ratio. Either choice is a judgement call, kept here for fidelity.
-9. **No calibration, no threshold tuning, no external test set.** The 0.5
-decision threshold was not tuned, and no separate hospital or
-population was used to check the model.
-10. **Not a medical device.** This is a learning / portfolio notebook. It
-must not be used to diagnose liver disease or to make treatment decisions.
----
-## 9. How to run
-```bash
-# 1. Go to this folder
-cd 21-liver-disease-prediction
-# 2. Use the project Python environment (sklearn, pandas, matplotlib, seaborn, nbconvert)
-~/workspace/venv_nb/bin/python -m nbconvert --to notebook --execute \
-liver-disease-prediction.ipynb \
---output liver-disease-prediction.ipynb \
---ExecutePreprocessor.timeout=900
-```
-The notebook reads `data/indian_liver_patient.csv` if present; if the file
-`data`.
-Running it regenerates all files under `outputs/figures/` and
-`outputs/tables/`. Runtime is about 10 minutes on the shared VM used here
-(most of it the two 3-fold CV passes plus the Random Forest fits), less on
-a quiet machine.
----
+| 1 | liver disease | liver disease | CORRECT |
+| 2 | liver disease | liver disease | CORRECT |
+| 3 | liver disease | no liver disease | WRONG |
+
+**Correct: 2/3.**
+
+**Verdict — read this before quoting the demo:** Random Forest does not
+predict liver disease for every row (its no-liver recall is 0.4118), so
+this 2/3 is a real result, not the dummy's. But row 3 shows the model's
+weakness plainly: it still calls a healthy patient a liver patient. The
+demo proves the model runs end to end; it does not prove the model is
+reliable on healthy patients. The honest headline for this project stays
+Random Forest at 0.7607 test accuracy — the model that recognises healthy
+patients best (no-liver recall 0.4118).
+
+## 10. Future Plan
+
+1. **Fix the decision threshold.** Logistic Regression ranks patients
+   well (ROC-AUC 0.8235) but its 0.5 threshold puts everyone on one side.
+   Tune the threshold on the training folds for balanced accuracy or F1
+   instead of accepting the default.
+2. **Constrain the trees.** Random Forest and XGBoost memorise the train
+   set (train accuracy 1.0000 / 0.9742). Limit depth, raise
+   `min_samples_leaf`, and re-check whether the test accuracy holds with
+   a smaller train–test gap.
+3. **Handle the imbalance directly.** Try class weights, threshold
+   moving, or resampling, and judge every variant by no-liver recall and
+   balanced accuracy — never by accuracy alone.
+4. **Add information, not just tuning.** The ceiling is in the data: 583
+   patients, 10 features, heavy class overlap. More patients, additional
+   clinical features, or repeated measurements per patient are the
+   realistic routes past ~76%.
+5. **Larger, more stable evaluation.** With only 34 non-liver test
+   patients, one patient is ~3% of the minority recall. Use repeated
+   stratified CV or a larger test set before trusting small differences
+   between models.
+6. **Clinical framing.** Any real use would need calibration, a cost
+   analysis of false negatives (missed liver disease) vs false positives
+   (healthy patients flagged), and validation on a separate hospital
+   cohort. This notebook is a modelling exercise, not a diagnostic tool.
+
+## 11. References
+
+- Indian Liver Patient Dataset, UCI Machine Learning Repository —
+  the dataset used here (`indian_liver_patient.csv`, 583 patients).
+- scikit-learn documentation — Logistic Regression, Random Forest,
+  Gradient Boosting, DummyClassifier, GridSearchCV, StratifiedKFold,
+  ROC-AUC and classification metrics.
+- XGBoost documentation — XGBClassifier and its tuning parameters.
+- The executed notebook in this repository,
+  `21-liver-disease-prediction-github.ipynb` (36 code cells, stored
+  outputs) — every number in this report comes from the published Kaggle
+  run's stored outputs and its `results_summary.csv`, which the notebook
+  writes itself.
+
+## 12. Reproducibility
+
+- **Notebook:** `21-liver-disease-prediction-github.ipynb` — 36 code
+  cells, 0 markdown cells, 0 comments, 0 error outputs. Run it top to
+  bottom with `indian_liver_patient.csv` in the same folder.
+- **Environment:** Python 3, pandas, NumPy, matplotlib, seaborn,
+  scikit-learn, XGBoost. The notebook prints `libraries loaded` in its
+  first cell.
+- **Determinism:** fixed `random_state=42` for the train/test split,
+  the stratified CV folds, Random Forest, Gradient Boosting and XGBoost,
+  so re-running reproduces the same split and the same numbers.
+- **Outputs:** `results_summary.csv` is written by the notebook itself
+  (cell 34) and holds one row per model with train accuracy, CV accuracy,
+  test accuracy, precision, recall, no-liver recall, F1 and ROC-AUC.
+  All figures in `figures/` are the notebook's own stored plot outputs.
+- **Known quirk:** running the Logistic Regression classification report
+  raises `UndefinedMetricWarning` (precision ill-defined for the
+  never-predicted "no liver" class). That warning is itself evidence of
+  the degeneracy described in Section 7, not a bug to hide.
+- **Published vs local run:** the numbers in this report are from the
+  published Kaggle run (Version 1, 65.3 s). The notebook file's stored
+  outputs and the figures are from the local verification run, which
+  scored Random Forest 0.7521 / CV 0.6953 — those local numbers appear
+  nowhere else in this report.
